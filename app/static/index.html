@@ -1,140 +1,479 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>AI Image Checker</title>
-  <style>
-    body { font-family: system-ui, sans-serif; max-width: 640px; margin: 24px auto; padding: 0 16px; color: #222; }
-    .warning { background: #fff4d6; border: 1px solid #e6c768; padding: 12px; border-radius: 8px; font-size: 14px; }
-    button { padding: 10px 18px; font-size: 16px; margin-top: 12px; cursor: pointer; }
-    img { max-width: 100%; border-radius: 8px; margin-top: 12px; }
-    .box { margin-top: 20px; padding: 14px; border: 1px solid #ccc; border-radius: 8px; }
-    .error { color: #b00020; }
-    .verdict { font-size: 26px; font-weight: bold; }
-    .bar { position: relative; height: 16px; background: #e5e5e5; border-radius: 8px; margin: 12px 0 6px; }
-    .fill { height: 100%; background: #6b7fd7; border-radius: 8px; }
-    .mark { position: absolute; top: -4px; width: 2px; height: 24px; background: #222; }
-    .small { font-size: 13px; color: #555; }
-    table { border-collapse: collapse; width: 100%; font-size: 14px; margin-top: 8px; }
-    td, th { border: 1px solid #ccc; padding: 6px; text-align: left; }
-    .hidden { display: none; }
-  </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Image Checker</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230f766e'/%3E%3Cpath d='M16 26v-10h10M38 16h10v10M48 38v10H38M26 48H16V38' fill='none' stroke='white' stroke-width='5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --bg: #f4f6f8;
+    --surface: #ffffff;
+    --ink: #18212b;
+    --muted: #5b6876;
+    --line: #d6dce3;
+    --accent: #0f766e;
+    --accent-ink: #ffffff;
+    --real: #0f766e;
+    --real-tint: #cfe9e5;
+    --warn: #a86a0c;
+    --warn-tint: #fbefd5;
+    --fake: #b8372f;
+    --fake-tint: #f6d9d6;
+    --zone-real: #bfe3dd;
+    --zone-mid: #f3dfae;
+    --zone-fake: #f1c4c0;
+    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #10151b;
+      --surface: #171e26;
+      --ink: #e7ecf1;
+      --muted: #9aa7b4;
+      --line: #2b3642;
+      --accent: #3bbfb0;
+      --accent-ink: #06201d;
+      --real: #3bbfb0;
+      --real-tint: #143a37;
+      --warn: #e0a640;
+      --warn-tint: #352b12;
+      --fake: #ef7a72;
+      --fake-tint: #44201e;
+      --zone-real: #1f6b63;
+      --zone-mid: #6b5318;
+      --zone-fake: #7a2f2b;
+    }
+  }
+
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 16px;
+    line-height: 1.5;
+  }
+  .page { max-width: 720px; margin: 0 auto; padding: 40px 20px 72px; }
+
+  header { display: flex; align-items: center; gap: 14px; }
+  .logo { flex: none; width: 44px; height: 44px; }
+  h1 { font-family: var(--serif); font-size: 2.1rem; line-height: 1.15; font-weight: 700; margin: 0; letter-spacing: -0.01em; }
+  .intro { max-width: 56ch; color: var(--muted); margin: 14px 0 0; }
+
+  .note {
+    margin: 22px 0 28px;
+    padding: 12px 16px;
+    background: var(--warn-tint);
+    border-left: 4px solid var(--warn);
+    border-radius: 0 8px 8px 0;
+    font-size: 0.95rem;
+  }
+  .note p { margin: 0; }
+  .note p + p { margin-top: 4px; color: var(--muted); font-size: 0.88rem; }
+
+  /* upload area with crop marks */
+  .drop {
+    --inset: 16px;
+    position: relative;
+    display: block;
+    min-height: 220px;
+    padding: 56px 28px;
+    text-align: center;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    cursor: pointer;
+  }
+  .drop:focus-within { outline: 3px solid var(--accent); outline-offset: 3px; }
+  .drop.over { --inset: 30px; border-color: var(--accent); }
+  .drop input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+  .mark { position: absolute; width: 26px; height: 26px; border: 0 solid var(--accent); transition: inset 0.18s ease; }
+  .mark.tl { top: var(--inset); left: var(--inset); border-top-width: 3px; border-left-width: 3px; }
+  .mark.tr { top: var(--inset); right: var(--inset); border-top-width: 3px; border-right-width: 3px; }
+  .mark.bl { bottom: var(--inset); left: var(--inset); border-bottom-width: 3px; border-left-width: 3px; }
+  .mark.br { bottom: var(--inset); right: var(--inset); border-bottom-width: 3px; border-right-width: 3px; }
+  .drop-title { font-family: var(--serif); font-size: 1.45rem; margin: 0; }
+  .drop-sub { margin: 8px 0 0; color: var(--muted); }
+  .drop-meta { margin: 14px 0 0; font-size: 0.85rem; color: var(--muted); }
+
+  /* chosen file */
+  .picked { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; padding: 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
+  .thumb { width: 64px; height: 64px; object-fit: cover; border-radius: 8px; flex: none; }
+  .file-info { flex: 1 1 160px; min-width: 0; }
+  .file-name { margin: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .file-size { margin: 2px 0 0; font-size: 0.88rem; color: var(--muted); }
+  .actions { display: flex; align-items: center; gap: 12px; }
+
+  .btn {
+    font: inherit; font-weight: 600;
+    padding: 10px 20px; border-radius: 8px; border: 1px solid transparent;
+    background: var(--accent); color: var(--accent-ink); cursor: pointer;
+    display: inline-flex; align-items: center; gap: 10px;
+  }
+  .btn:hover:not(:disabled) { filter: brightness(1.08); }
+  .btn:disabled { opacity: 0.7; cursor: progress; }
+  .btn.secondary { background: transparent; color: var(--ink); border-color: var(--line); }
+  .linkbtn { font: inherit; background: none; border: 0; color: var(--muted); text-decoration: underline; cursor: pointer; padding: 6px; }
+  .btn:focus-visible, .linkbtn:focus-visible, .viewer:focus-visible, summary:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .spinner { width: 16px; height: 16px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin 0.8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .error { color: var(--fake); font-weight: 600; margin: 14px 0 0; min-height: 1.5em; }
+
+  /* result */
+  .result { margin-top: 28px; padding-top: 28px; border-top: 1px solid var(--line); scroll-margin-top: 16px; }
+  .verdict { font-family: var(--serif); font-size: 2.3rem; line-height: 1.1; margin: 0; }
+  .verdict.real { color: var(--real); }
+  .verdict.fake { color: var(--fake); }
+  .verdict.uncertain { color: var(--warn); }
+  .explain { margin: 8px 0 0; }
+  .caution { margin: 6px 0 0; color: var(--muted); font-size: 0.95rem; max-width: 60ch; }
+
+  .gauge-head { display: flex; justify-content: space-between; align-items: baseline; margin-top: 26px; }
+  .gauge-head span { color: var(--muted); font-size: 0.92rem; }
+  .gauge-head b { font-size: 1.7rem; font-variant-numeric: tabular-nums; }
+  .gauge { position: relative; display: flex; height: 14px; margin-top: 10px; border-radius: 7px; background: var(--line); }
+  .zone { height: 100%; }
+  .zone:first-child { border-radius: 7px 0 0 7px; background: var(--zone-real); }
+  .zone:nth-child(2) { background: var(--zone-mid); }
+  .zone:nth-child(3) { border-radius: 0 7px 7px 0; background: var(--zone-fake); }
+  .needle { position: absolute; top: -6px; left: 0; width: 4px; height: 26px; margin-left: -2px; border-radius: 2px; background: var(--ink); transition: left 0.9s cubic-bezier(0.2, 0.8, 0.2, 1); }
+  .zone-labels { display: flex; margin-top: 8px; font-size: 0.8rem; color: var(--muted); text-align: center; }
+  .zone-labels span { display: block; overflow: hidden; white-space: nowrap; }
+  .cutoffs { margin: 6px 0 0; font-size: 0.82rem; color: var(--muted); }
+
+  .viewer-title { margin: 30px 0 4px; font-family: var(--serif); font-size: 1.2rem; }
+  .viewer-hint { margin: 0 0 12px; color: var(--muted); font-size: 0.92rem; }
+  .viewer { --pos: 50%; position: relative; width: 100%; max-width: 480px; aspect-ratio: 1; overflow: hidden; border-radius: 10px; background: #000; touch-action: pan-y; cursor: ew-resize; user-select: none; -webkit-user-select: none; }
+  .viewer img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
+  .viewer .base { object-fit: cover; transform: scale(1.1429); }
+  .viewer .top { object-fit: fill; clip-path: inset(0 0 0 var(--pos)); }
+  .divider { position: absolute; top: 0; bottom: 0; left: var(--pos); width: 2px; margin-left: -1px; background: #fff; box-shadow: 0 0 0 1px rgba(0,0,0,0.35); pointer-events: none; }
+  .divider::after { content: ""; position: absolute; top: 50%; left: 50%; width: 34px; height: 34px; margin: -17px 0 0 -17px; border-radius: 50%; background: #fff; box-shadow: 0 1px 6px rgba(0,0,0,0.45); }
+  .divider::before { content: "\2039  \203A"; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 1; color: #18212b; font-weight: 700; font-size: 18px; white-space: pre; line-height: 1; }
+  .tag { position: absolute; bottom: 10px; padding: 3px 10px; border-radius: 999px; background: rgba(0,0,0,0.62); color: #fff; font-size: 0.8rem; pointer-events: none; }
+  .tag.left { left: 10px; }
+  .tag.right { right: 10px; }
+  .viewer-note { margin: 10px 0 0; font-size: 0.88rem; color: var(--muted); max-width: 60ch; }
+  .again { margin-top: 24px; }
+
+  /* reliability */
+  details { margin-top: 44px; border-top: 1px solid var(--line); padding-top: 18px; }
+  summary { cursor: pointer; font-family: var(--serif); font-size: 1.25rem; font-weight: 700; }
+  .rel-intro { color: var(--muted); font-size: 0.93rem; max-width: 62ch; }
+  .rel-group { margin: 18px 0 6px; font-weight: 600; font-size: 0.95rem; }
+  .rel-row { display: grid; grid-template-columns: 150px 1fr 48px; align-items: center; gap: 12px; margin: 6px 0; font-size: 0.93rem; }
+  .rel-bar { height: 10px; border-radius: 5px; background: var(--line); overflow: hidden; }
+  .rel-fill { height: 100%; border-radius: 5px; }
+  .rel-fill.good { background: var(--real); }
+  .rel-fill.poor { background: var(--fake); }
+  .rel-pct { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+  .rel-foot { margin-top: 14px; font-size: 0.85rem; color: var(--muted); max-width: 62ch; }
+  footer { margin-top: 36px; font-size: 0.83rem; color: var(--muted); }
+
+  @media (max-width: 520px) {
+    h1 { font-size: 1.7rem; }
+    .verdict { font-size: 1.9rem; }
+    .drop { padding: 44px 18px; }
+    .rel-row { grid-template-columns: 112px 1fr 44px; gap: 8px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .needle, .mark { transition: none; }
+    .spinner { animation-duration: 2.4s; }
+  }
+</style>
 </head>
 <body>
-  <h1>AI Image Checker</h1>
+<main class="page">
 
-  <div class="warning">
-    <b>Experimental detector.</b> Fairly reliable for images from Stable Diffusion 2.1 and XL;
-    often wrong for Midjourney, DALL-E 3 and SD 3. Treat the result as a hint, not proof.
-    Uploaded images are not saved.
+  <header>
+    <svg class="logo" viewBox="0 0 64 64" aria-hidden="true">
+      <rect width="64" height="64" rx="14" fill="#0f766e"></rect>
+      <path d="M16 26v-10h10M38 16h10v10M48 38v10H38M26 48H16V38" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"></path>
+    </svg>
+    <h1>AI Image Checker</h1>
+  </header>
+  <p class="intro">Upload a picture and a small neural network estimates whether it was made by an AI image generator.</p>
+
+  <div class="note">
+    <p><b>Experimental.</b> Reliable on images from Stable Diffusion 2.1 and XL. Often wrong on Midjourney, DALL·E 3 and Stable Diffusion 3. Treat the result as a hint, not proof.</p>
+    <p>Images are processed in memory and not saved.</p>
   </div>
 
-  <p><input type="file" id="fileInput" accept="image/jpeg,image/png,image/webp"></p>
-  <img id="preview" class="hidden" alt="Your image">
-  <p><button id="checkButton" disabled>Check image</button></p>
-  <p id="status" class="small"></p>
-  <p id="error" class="error"></p>
+  <label class="drop" id="drop">
+    <span class="mark tl"></span><span class="mark tr"></span><span class="mark bl"></span><span class="mark br"></span>
+    <input type="file" id="fileInput" accept="image/jpeg,image/png,image/webp" aria-label="Choose an image to check">
+    <p class="drop-title">Drop an image here</p>
+    <p class="drop-sub">or click to choose one. You can also paste with Ctrl+V.</p>
+    <p class="drop-meta">JPEG, PNG or WebP, up to 5 MB</p>
+  </label>
 
-  <div id="result" class="box hidden">
-    <div id="verdict" class="verdict"></div>
-    <p id="explain" class="small"></p>
-    <div>Fake probability: <b id="prob"></b></div>
-    <div class="bar">
-      <div class="fill" id="fill"></div>
-      <div class="mark" id="markLow"></div>
-      <div class="mark" id="markHigh"></div>
+  <div class="picked" id="picked" hidden>
+    <img class="thumb" id="thumb" alt="Selected image">
+    <div class="file-info">
+      <p class="file-name" id="fileName"></p>
+      <p class="file-size" id="fileSize"></p>
     </div>
-    <div class="small" id="legend"></div>
-    <img id="heatmap" alt="Heatmap">
-    <p class="small">Red areas pushed the model toward "fake". This shows where the model looked, not proof.</p>
+    <div class="actions">
+      <button class="linkbtn" id="removeButton" type="button">Remove</button>
+      <button class="btn" id="checkButton" type="button">Check image</button>
+    </div>
   </div>
 
-  <details class="box">
-    <summary><b>How reliable is this?</b></summary>
-    <p class="small">When the model gives a verdict (not "uncertain"), how often is it right?
-    One training run, tested on the images of the dataset it was built from.</p>
-    <table>
-      <tr><th>Image source</th><th>Seen in training?</th><th>Verdict correct</th></tr>
-      <tr><td>Stable Diffusion XL</td><td>yes</td><td>98%</td></tr>
-      <tr><td>Stable Diffusion 2.1</td><td>yes</td><td>94%</td></tr>
-      <tr><td>Real photos (MS COCO)</td><td>n/a</td><td>89%</td></tr>
-      <tr><td>DALL-E 3</td><td>no</td><td>37%</td></tr>
-      <tr><td>Stable Diffusion 3</td><td>no</td><td>24%</td></tr>
-      <tr><td>Midjourney v6</td><td>no</td><td>20%</td></tr>
-    </table>
-    <p class="small">Real-world photos from other sources (phones, screenshots, messaging apps) were not tested.</p>
+  <p class="error" id="error" role="alert"></p>
+
+  <section class="result" id="result" hidden aria-live="polite">
+    <h2 class="verdict" id="verdict"></h2>
+    <p class="explain" id="explain"></p>
+    <p class="caution" id="caution"></p>
+
+    <div class="gauge-head"><span>Fake probability</span><b id="prob">0%</b></div>
+    <div class="gauge">
+      <span class="zone" id="zoneReal"></span><span class="zone" id="zoneMid"></span><span class="zone" id="zoneFake"></span>
+      <span class="needle" id="needle"></span>
+    </div>
+    <div class="zone-labels">
+      <span id="labelReal">Real</span><span id="labelMid">Uncertain</span><span id="labelFake">Fake</span>
+    </div>
+    <p class="cutoffs" id="cutoffs"></p>
+
+    <h3 class="viewer-title">Where the model looked</h3>
+    <p class="viewer-hint">Drag the divider to compare your photo with the heatmap.</p>
+    <div class="viewer" id="viewer" role="slider" tabindex="0" aria-label="Compare photo and heatmap" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">
+      <img class="base" id="baseImg" alt="Your photo">
+      <img class="top" id="heatImg" alt="Heatmap over the photo">
+      <div class="divider"></div>
+      <span class="tag left">Your photo</span>
+      <span class="tag right">Heatmap</span>
+    </div>
+    <p class="viewer-note">Red areas pushed the model toward “fake”. The heatmap shows where it looked, not why.</p>
+
+    <button class="btn secondary again" id="againButton" type="button">Check another image</button>
+  </section>
+
+  <details>
+    <summary>How reliable is this?</summary>
+    <p class="rel-intro">Share of verdicts that were correct, counting only the images where the model gave an answer instead of “uncertain”. One training run, tested on 12,600 images.</p>
+
+    <p class="rel-group">Generators the model learned from</p>
+    <div class="rel-row"><span>Stable Diffusion XL</span><div class="rel-bar"><div class="rel-fill good" style="width:98%"></div></div><span class="rel-pct">98%</span></div>
+    <div class="rel-row"><span>Stable Diffusion 2.1</span><div class="rel-bar"><div class="rel-fill good" style="width:94%"></div></div><span class="rel-pct">94%</span></div>
+
+    <p class="rel-group">Real photos</p>
+    <div class="rel-row"><span>MS COCO photos</span><div class="rel-bar"><div class="rel-fill good" style="width:89%"></div></div><span class="rel-pct">89%</span></div>
+
+    <p class="rel-group">Generators it had never seen</p>
+    <div class="rel-row"><span>DALL·E 3</span><div class="rel-bar"><div class="rel-fill poor" style="width:37%"></div></div><span class="rel-pct">37%</span></div>
+    <div class="rel-row"><span>Stable Diffusion 3</span><div class="rel-bar"><div class="rel-fill poor" style="width:24%"></div></div><span class="rel-pct">24%</span></div>
+    <div class="rel-row"><span>Midjourney v6</span><div class="rel-bar"><div class="rel-fill poor" style="width:20%"></div></div><span class="rel-pct">20%</span></div>
+
+    <p class="rel-foot">Photos from phones, screenshots and messaging apps were not tested, and compressed images are harder for the model. Check the project’s README for the full results.</p>
   </details>
 
+  <footer>Built with PyTorch and FastAPI.</footer>
+</main>
+
 <script>
-  const fileInput = document.getElementById("fileInput");
-  const checkButton = document.getElementById("checkButton");
-  const preview = document.getElementById("preview");
+  const MAX_BYTES = 5 * 1024 * 1024;
+  const TYPES = ["image/jpeg", "image/png", "image/webp"];
+  const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const $ = (id) => document.getElementById(id);
 
-  // show a preview as soon as a file is chosen
-  fileInput.addEventListener("change", () => {
-    const file = fileInput.files[0];
-    document.getElementById("error").textContent = "";
-    document.getElementById("result").classList.add("hidden");
-    if (!file) { checkButton.disabled = true; return; }
-    preview.src = URL.createObjectURL(file);
-    preview.classList.remove("hidden");
-    checkButton.disabled = false;
-  });
+  let currentFile = null;
+  let previewUrl = null;
+  let sweepFrame = null;
+  let dragging = false;
 
-  checkButton.addEventListener("click", async () => {
-    const file = fileInput.files[0];
-    const errorBox = document.getElementById("error");
-    errorBox.textContent = "";
+  function showError(message) { $("error").textContent = message; }
 
-    if (file.size > 5 * 1024 * 1024) {            // same 5 MB limit as the server
-      errorBox.textContent = "File is too large (maximum 5 MB).";
-      return;
+  function formatSize(bytes) {
+    if (bytes < 1024 * 1024) { return Math.max(1, Math.round(bytes / 1024)) + " KB"; }
+    return (bytes / (1024 * 1024)).toFixed(1) + " MB";
+  }
+
+  function setFile(file) {
+    showError("");
+    $("result").hidden = true;
+    if (!file) { return; }
+    if (!TYPES.includes(file.type)) { showError("Use a JPEG, PNG or WebP image."); return; }
+    if (file.size > MAX_BYTES) { showError("This file is " + formatSize(file.size) + ". The maximum is 5 MB."); return; }
+
+    currentFile = file;
+    if (previewUrl) { URL.revokeObjectURL(previewUrl); }
+    previewUrl = URL.createObjectURL(file);
+    $("thumb").src = previewUrl;
+    $("fileName").textContent = file.name;
+    $("fileSize").textContent = formatSize(file.size);
+    $("drop").hidden = true;
+    $("picked").hidden = false;
+    $("checkButton").focus();
+  }
+
+  function clearFile() {
+    currentFile = null;
+    $("fileInput").value = "";
+    $("picked").hidden = true;
+    $("drop").hidden = false;
+    $("result").hidden = true;
+    showError("");
+  }
+
+  function setBusy(busy) {
+    const button = $("checkButton");
+    button.disabled = busy;
+    button.setAttribute("aria-busy", busy ? "true" : "false");
+    button.replaceChildren();
+    if (busy) {
+      const spinner = document.createElement("span");
+      spinner.className = "spinner";
+      button.append(spinner, document.createTextNode("Checking"));
+    } else {
+      button.textContent = "Check image";
     }
+  }
 
-    checkButton.disabled = true;
-    document.getElementById("status").textContent = "Checking...";
-
-    const formData = new FormData();
-    formData.append("file", file);                // the name "file" matches the server
-
+  async function checkImage() {
+    if (!currentFile) { return; }
+    showError("");
+    setBusy(true);
+    const form = new FormData();
+    form.append("file", currentFile);          // the name "file" matches the server
     try {
-      const response = await fetch("/predict", { method: "POST", body: formData });
-      const data = await response.json();
+      const response = await fetch("/predict", { method: "POST", body: form });
+      let data = null;
+      try { data = await response.json(); } catch (e) { data = null; }
       if (!response.ok) {
-        errorBox.textContent = data.detail || "Something went wrong.";
+        const detail = data && typeof data.detail === "string" ? data.detail : null;
+        showError(detail || "The server returned an error (" + response.status + ").");
       } else {
         showResult(data);
       }
-    } catch (err) {
-      errorBox.textContent = "Could not reach the server.";
+    } catch (e) {
+      showError("Could not reach the server. Check that it is running.");
     }
+    setBusy(false);
+  }
 
-    document.getElementById("status").textContent = "";
-    checkButton.disabled = false;
-  });
+  function animateNumber(element, target) {
+    if (reduceMotion) { element.textContent = target + "%"; return; }
+    const start = performance.now();
+    const duration = 800;
+    function step(now) {
+      const t = Math.min(1, (now - start) / duration);
+      element.textContent = Math.round(target * (1 - Math.pow(1 - t, 3))) + "%";
+      if (t < 1) { requestAnimationFrame(step); }
+    }
+    requestAnimationFrame(step);
+  }
+
+  function setPos(value) {
+    const pos = Math.min(100, Math.max(0, value));
+    $("viewer").style.setProperty("--pos", pos + "%");
+    $("viewer").setAttribute("aria-valuenow", Math.round(pos));
+  }
+
+  function sweepViewer() {
+    if (sweepFrame) { cancelAnimationFrame(sweepFrame); sweepFrame = null; }
+    if (reduceMotion) { setPos(50); return; }
+    const start = performance.now();
+    const duration = 900;
+    function step(now) {
+      const t = Math.min(1, (now - start) / duration);
+      setPos(100 - 50 * (1 - Math.pow(1 - t, 3)));
+      if (t < 1) { sweepFrame = requestAnimationFrame(step); } else { sweepFrame = null; }
+    }
+    setPos(100);
+    sweepFrame = requestAnimationFrame(step);
+  }
 
   function showResult(data) {
     const words = { real: "Likely real", fake: "Likely fake", uncertain: "Uncertain" };
     const explain = {
       real: "The model leaned toward a real photo.",
       fake: "The model leaned toward an AI-generated image.",
-      uncertain: "The model is not confident either way.",
+      uncertain: "The model can’t tell. Don’t rely on it for this image.",
     };
+    const caution = {
+      real: "This detector often misses images from newer generators such as Midjourney, DALL·E 3 and Stable Diffusion 3, so “likely real” is not a guarantee.",
+      fake: "Real photos are sometimes flagged as fake too. Treat this as a hint.",
+      uncertain: "",
+    };
+    const verdict = words[data.verdict] ? data.verdict : "uncertain";
     const percent = Math.round(data.fake_probability * 100);
+    const low = data.low * 100;
+    const high = data.high * 100;
 
-    document.getElementById("verdict").textContent = words[data.verdict];
-    document.getElementById("explain").textContent = explain[data.verdict];
-    document.getElementById("prob").textContent = percent + "%";
-    document.getElementById("fill").style.width = percent + "%";
-    document.getElementById("markLow").style.left = (data.low * 100) + "%";
-    document.getElementById("markHigh").style.left = (data.high * 100) + "%";
-    document.getElementById("legend").textContent =
-      "Below " + Math.round(data.low * 100) + "%: likely real. Above " +
-      Math.round(data.high * 100) + "%: likely fake. In between: uncertain.";
-    document.getElementById("heatmap").src = data.heatmap;
-    document.getElementById("result").classList.remove("hidden");
+    $("verdict").textContent = words[verdict];
+    $("verdict").className = "verdict " + verdict;
+    $("explain").textContent = explain[verdict];
+    $("caution").textContent = caution[verdict];
+    $("caution").hidden = caution[verdict] === "";
+
+    // zones and labels follow the cutoffs the server sends
+    const widths = [low, high - low, 100 - high];
+    ["zoneReal", "zoneMid", "zoneFake"].forEach((id, i) => { $(id).style.width = widths[i] + "%"; });
+    ["labelReal", "labelMid", "labelFake"].forEach((id, i) => { $(id).style.width = widths[i] + "%"; });
+    $("cutoffs").textContent = "Below " + Math.round(low) + "% counts as real, above " + Math.round(high) + "% as fake.";
+
+    const needle = $("needle");
+    needle.style.transition = "none";
+    needle.style.left = "0%";
+    void needle.offsetWidth;                    // restart the animation
+    needle.style.transition = "";
+    needle.style.left = percent + "%";
+    animateNumber($("prob"), percent);
+
+    $("baseImg").src = previewUrl;
+    $("heatImg").src = data.heatmap;
+    $("result").hidden = false;
+    sweepViewer();
+    $("result").scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
   }
+
+  // choosing, dropping and pasting images
+  $("fileInput").addEventListener("change", (e) => setFile(e.target.files[0]));
+  $("removeButton").addEventListener("click", clearFile);
+  $("checkButton").addEventListener("click", checkImage);
+  $("againButton").addEventListener("click", () => { clearFile(); $("fileInput").focus(); window.scrollTo({ top: 0, behavior: reduceMotion ? "auto" : "smooth" }); });
+
+  const drop = $("drop");
+  ["dragenter", "dragover"].forEach((name) => drop.addEventListener(name, (e) => { e.preventDefault(); drop.classList.add("over"); }));
+  ["dragleave", "drop"].forEach((name) => drop.addEventListener(name, () => drop.classList.remove("over")));
+  drop.addEventListener("drop", (e) => { e.preventDefault(); setFile(e.dataTransfer.files[0]); });
+  // a file dropped outside the zone should not open in the browser
+  window.addEventListener("dragover", (e) => e.preventDefault());
+  window.addEventListener("drop", (e) => e.preventDefault());
+  document.addEventListener("paste", (e) => {
+    const files = e.clipboardData && e.clipboardData.files;
+    if (files && files.length) { setFile(files[0]); }
+  });
+
+  // the photo and heatmap comparison slider
+  const viewer = $("viewer");
+  function posFromEvent(e) {
+    const box = viewer.getBoundingClientRect();
+    return ((e.clientX - box.left) / box.width) * 100;
+  }
+  viewer.addEventListener("pointerdown", (e) => {
+    dragging = true;
+    viewer.setPointerCapture(e.pointerId);
+    if (sweepFrame) { cancelAnimationFrame(sweepFrame); sweepFrame = null; }
+    setPos(posFromEvent(e));
+  });
+  viewer.addEventListener("pointermove", (e) => { if (dragging) { setPos(posFromEvent(e)); } });
+  ["pointerup", "pointercancel"].forEach((name) => viewer.addEventListener(name, () => { dragging = false; }));
+  viewer.addEventListener("keydown", (e) => {
+    const now = Number(viewer.getAttribute("aria-valuenow"));
+    if (e.key === "ArrowLeft") { e.preventDefault(); setPos(now - 5); }
+    if (e.key === "ArrowRight") { e.preventDefault(); setPos(now + 5); }
+    if (e.key === "Home") { e.preventDefault(); setPos(0); }
+    if (e.key === "End") { e.preventDefault(); setPos(100); }
+  });
 </script>
 </body>
 </html>
