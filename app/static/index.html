@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AI Image Checker</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 640px; margin: 24px auto; padding: 0 16px; color: #222; }
+    .warning { background: #fff4d6; border: 1px solid #e6c768; padding: 12px; border-radius: 8px; font-size: 14px; }
+    button { padding: 10px 18px; font-size: 16px; margin-top: 12px; cursor: pointer; }
+    img { max-width: 100%; border-radius: 8px; margin-top: 12px; }
+    .box { margin-top: 20px; padding: 14px; border: 1px solid #ccc; border-radius: 8px; }
+    .error { color: #b00020; }
+    .verdict { font-size: 26px; font-weight: bold; }
+    .bar { position: relative; height: 16px; background: #e5e5e5; border-radius: 8px; margin: 12px 0 6px; }
+    .fill { height: 100%; background: #6b7fd7; border-radius: 8px; }
+    .mark { position: absolute; top: -4px; width: 2px; height: 24px; background: #222; }
+    .small { font-size: 13px; color: #555; }
+    table { border-collapse: collapse; width: 100%; font-size: 14px; margin-top: 8px; }
+    td, th { border: 1px solid #ccc; padding: 6px; text-align: left; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <h1>AI Image Checker</h1>
+
+  <div class="warning">
+    <b>Experimental detector.</b> Fairly reliable for images from Stable Diffusion 2.1 and XL;
+    often wrong for Midjourney, DALL-E 3 and SD 3. Treat the result as a hint, not proof.
+    Uploaded images are not saved.
+  </div>
+
+  <p><input type="file" id="fileInput" accept="image/jpeg,image/png,image/webp"></p>
+  <img id="preview" class="hidden" alt="Your image">
+  <p><button id="checkButton" disabled>Check image</button></p>
+  <p id="status" class="small"></p>
+  <p id="error" class="error"></p>
+
+  <div id="result" class="box hidden">
+    <div id="verdict" class="verdict"></div>
+    <p id="explain" class="small"></p>
+    <div>Fake probability: <b id="prob"></b></div>
+    <div class="bar">
+      <div class="fill" id="fill"></div>
+      <div class="mark" id="markLow"></div>
+      <div class="mark" id="markHigh"></div>
+    </div>
+    <div class="small" id="legend"></div>
+    <img id="heatmap" alt="Heatmap">
+    <p class="small">Red areas pushed the model toward "fake". This shows where the model looked, not proof.</p>
+  </div>
+
+  <details class="box">
+    <summary><b>How reliable is this?</b></summary>
+    <p class="small">When the model gives a verdict (not "uncertain"), how often is it right?
+    One training run, tested on the images of the dataset it was built from.</p>
+    <table>
+      <tr><th>Image source</th><th>Seen in training?</th><th>Verdict correct</th></tr>
+      <tr><td>Stable Diffusion XL</td><td>yes</td><td>98%</td></tr>
+      <tr><td>Stable Diffusion 2.1</td><td>yes</td><td>94%</td></tr>
+      <tr><td>Real photos (MS COCO)</td><td>n/a</td><td>89%</td></tr>
+      <tr><td>DALL-E 3</td><td>no</td><td>37%</td></tr>
+      <tr><td>Stable Diffusion 3</td><td>no</td><td>24%</td></tr>
+      <tr><td>Midjourney v6</td><td>no</td><td>20%</td></tr>
+    </table>
+    <p class="small">Real-world photos from other sources (phones, screenshots, messaging apps) were not tested.</p>
+  </details>
+
+<script>
+  const fileInput = document.getElementById("fileInput");
+  const checkButton = document.getElementById("checkButton");
+  const preview = document.getElementById("preview");
+
+  // show a preview as soon as a file is chosen
+  fileInput.addEventListener("change", () => {
+    const file = fileInput.files[0];
+    document.getElementById("error").textContent = "";
+    document.getElementById("result").classList.add("hidden");
+    if (!file) { checkButton.disabled = true; return; }
+    preview.src = URL.createObjectURL(file);
+    preview.classList.remove("hidden");
+    checkButton.disabled = false;
+  });
+
+  checkButton.addEventListener("click", async () => {
+    const file = fileInput.files[0];
+    const errorBox = document.getElementById("error");
+    errorBox.textContent = "";
+
+    if (file.size > 5 * 1024 * 1024) {            // same 5 MB limit as the server
+      errorBox.textContent = "File is too large (maximum 5 MB).";
+      return;
+    }
+
+    checkButton.disabled = true;
+    document.getElementById("status").textContent = "Checking...";
+
+    const formData = new FormData();
+    formData.append("file", file);                // the name "file" matches the server
+
+    try {
+      const response = await fetch("/predict", { method: "POST", body: formData });
+      const data = await response.json();
+      if (!response.ok) {
+        errorBox.textContent = data.detail || "Something went wrong.";
+      } else {
+        showResult(data);
+      }
+    } catch (err) {
+      errorBox.textContent = "Could not reach the server.";
+    }
+
+    document.getElementById("status").textContent = "";
+    checkButton.disabled = false;
+  });
+
+  function showResult(data) {
+    const words = { real: "Likely real", fake: "Likely fake", uncertain: "Uncertain" };
+    const explain = {
+      real: "The model leaned toward a real photo.",
+      fake: "The model leaned toward an AI-generated image.",
+      uncertain: "The model is not confident either way.",
+    };
+    const percent = Math.round(data.fake_probability * 100);
+
+    document.getElementById("verdict").textContent = words[data.verdict];
+    document.getElementById("explain").textContent = explain[data.verdict];
+    document.getElementById("prob").textContent = percent + "%";
+    document.getElementById("fill").style.width = percent + "%";
+    document.getElementById("markLow").style.left = (data.low * 100) + "%";
+    document.getElementById("markHigh").style.left = (data.high * 100) + "%";
+    document.getElementById("legend").textContent =
+      "Below " + Math.round(data.low * 100) + "%: likely real. Above " +
+      Math.round(data.high * 100) + "%: likely fake. In between: uncertain.";
+    document.getElementById("heatmap").src = data.heatmap;
+    document.getElementById("result").classList.remove("hidden");
+  }
+</script>
+</body>
+</html>
