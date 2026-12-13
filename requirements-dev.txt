@@ -1,0 +1,8 @@
+# everything needed to develop, test and export the model
+# (install torch and torchvision separately with:
+#  pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu)
+-r requirements.txt
+onnx
+onnxscript
+pytest
+httpx

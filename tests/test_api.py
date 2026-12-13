@@ -9,13 +9,14 @@ from app.main import app
 
 MODELS = Path(__file__).resolve().parent.parent / "models"
 needs_model = pytest.mark.skipif(
-    not (MODELS / "thresholds.json").exists(), reason="model files not found"
+    not (MODELS / "model.onnx").exists() or not (MODELS / "thresholds.json").exists(),
+    reason="model files not found",
 )
 
 
 @pytest.fixture(scope="module")
 def client():
-    with TestClient(app) as c:        # "with" runs startup, so the model loads once
+    with TestClient(app) as c:
         yield c
 
 

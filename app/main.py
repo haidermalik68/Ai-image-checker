@@ -1,16 +1,22 @@
 import io
-import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+from fastapi import FastAPI, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-
-from fastapi import FastAPI, HTTPException, Request, UploadFile
 from PIL import Image, UnidentifiedImageError
 
-from app.gradcam import make_heatmap, make_overlay, to_data_uri
-from app.model import crop_224, decide, image_to_tensor, load_model, prepare_image
+from app.inference import (
+    crop_224,
+    decide,
+    image_to_array,
+    load_model,
+    make_overlay,
+    prepare_image,
+    run_model,
+    to_data_uri,
+)
 
 MAX_BYTES = 5 * 1024 * 1024         # 5 MB upload limit
 MAX_PIXELS = 25_000_000             # reject absurdly large images
@@ -24,12 +30,12 @@ NOTE = ("Experimental detector. Fairly reliable for images from Stable Diffusion
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # runs once when the server starts
-    app.state.net, app.state.settings = load_model()
-    app.state.lock = threading.Lock()
+    app.state.session, app.state.settings = load_model()
     yield
 
 
 app = FastAPI(title="AI Image Checker", lifespan=lifespan)
+
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
@@ -67,11 +73,9 @@ def predict(request: Request, file: UploadFile):
 
     image = open_checked_image(data)
     prepared = prepare_image(image)
-    tensor = image_to_tensor(prepared)
 
     state = request.app.state
-    with state.lock:                 # one prediction at a time
-        heat, fake_prob = make_heatmap(state.net, tensor)
+    fake_prob, heat = run_model(state.session, image_to_array(prepared))
 
     low = state.settings["low"]
     high = state.settings["high"]
